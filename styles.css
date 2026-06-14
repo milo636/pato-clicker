@@ -1,0 +1,17 @@
+:root {
+  color-scheme: light;
+  font-family: Arial, sans-serif;
+}
+
+body {
+  margin: 0;
+  min-height: 100vh;
+  display: grid;
+  place-items: center;
+  background: #9ddfff;
+  color: #17314a;
+}
+
+.app-shell {
+  text-align: center;
+}
