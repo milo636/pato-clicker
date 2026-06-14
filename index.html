@@ -3,14 +3,163 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="description" content="Pato Clicker, un juego web 2D clicker/idle hecho con HTML, CSS y JavaScript vanilla.">
   <title>Pato Clicker</title>
   <link rel="stylesheet" href="styles.css">
 </head>
 <body>
+  <header class="topbar">
+    <div class="brand">
+      <span class="brand-mark" aria-hidden="true">P</span>
+      <div>
+        <h1>Pato Clicker</h1>
+        <p id="levelLabel">Nivel 1</p>
+      </div>
+    </div>
+
+    <div class="points-summary" aria-live="polite">
+      <span>Puntos</span>
+      <strong id="pointsValue">0</strong>
+    </div>
+
+    <div class="top-actions">
+      <button class="soft-button" type="button" id="manualSaveButton">Guardar</button>
+      <button class="icon-button" type="button" id="settingsButton" aria-label="Configuracion">⚙</button>
+    </div>
+  </header>
+
   <main class="app-shell">
-    <h1>Pato Clicker</h1>
-    <p>Preparando estanque...</p>
+    <section class="play-area" aria-label="Zona de juego">
+      <div class="sky-scene" aria-hidden="true">
+        <span class="cloud cloud-one"></span>
+        <span class="cloud cloud-two"></span>
+        <span class="reed reed-one"></span>
+        <span class="reed reed-two"></span>
+      </div>
+
+      <div class="stat-grid">
+        <article class="metric">
+          <span>Por click</span>
+          <strong id="ppcValue">1</strong>
+        </article>
+        <article class="metric">
+          <span>Por segundo</span>
+          <strong id="ppsValue">0</strong>
+        </article>
+        <article class="metric">
+          <span>Nivel</span>
+          <strong id="levelValue">1</strong>
+        </article>
+      </div>
+
+      <div class="level-track" aria-label="Progreso de nivel">
+        <div class="track-copy">
+          <span id="levelProgressText">0 / 75</span>
+          <span id="nextUnlockText">Próximo desbloqueo: lentes</span>
+        </div>
+        <div class="progress-bar">
+          <span id="levelProgressBar"></span>
+        </div>
+      </div>
+
+      <div class="duck-stage">
+        <button class="duck-button skin-normal" type="button" id="duckButton" aria-label="Pato clickeable">
+          <span class="duck-shadow" aria-hidden="true"></span>
+          <span class="duck-body" aria-hidden="true">
+            <span class="duck-wing"></span>
+          </span>
+          <span class="duck-head" aria-hidden="true">
+            <span class="duck-accessory"></span>
+            <span class="duck-helmet"></span>
+            <span class="duck-eye"></span>
+            <span class="duck-beak"></span>
+          </span>
+          <span class="duck-foot foot-one" aria-hidden="true"></span>
+          <span class="duck-foot foot-two" aria-hidden="true"></span>
+        </button>
+        <div class="floating-layer" id="floatingLayer" aria-hidden="true"></div>
+      </div>
+
+      <div class="status-row">
+        <span id="skinBadge">Skin: Pato normal</span>
+        <span id="saveStatus">Guardado local activo</span>
+      </div>
+    </section>
+
+    <aside class="side-panel" aria-label="Paneles del juego">
+      <nav class="tabs" aria-label="Secciones">
+        <button class="tab-button active" type="button" data-tab="shop">Tienda</button>
+        <button class="tab-button" type="button" data-tab="achievements">Logros</button>
+        <button class="tab-button" type="button" data-tab="skins">Skins</button>
+        <button class="tab-button" type="button" data-tab="stats">Stats</button>
+        <button class="tab-button" type="button" data-tab="settings">Ajustes</button>
+      </nav>
+
+      <section class="tab-panel active" id="shopPanel" data-panel="shop">
+        <div class="panel-title">
+          <h2>Tienda</h2>
+          <span id="shopHint">Mejoras disponibles</span>
+        </div>
+        <div class="item-list" id="shopList"></div>
+      </section>
+
+      <section class="tab-panel" id="achievementsPanel" data-panel="achievements">
+        <div class="panel-title">
+          <h2>Logros</h2>
+          <span id="achievementCount">0 / 0</span>
+        </div>
+        <div class="item-list achievements-grid" id="achievementsList"></div>
+      </section>
+
+      <section class="tab-panel" id="skinsPanel" data-panel="skins">
+        <div class="panel-title">
+          <h2>Skins</h2>
+          <span id="skinCount">1 / 6</span>
+        </div>
+        <div class="skins-grid" id="skinsList"></div>
+      </section>
+
+      <section class="tab-panel" id="statsPanel" data-panel="stats">
+        <div class="panel-title">
+          <h2>Estadísticas</h2>
+          <span id="runBadge">Partida actual</span>
+        </div>
+        <dl class="stats-list" id="statsList"></dl>
+      </section>
+
+      <section class="tab-panel" id="settingsPanel" data-panel="settings">
+        <div class="panel-title">
+          <h2>Ajustes</h2>
+          <span id="settingsState">Preferencias</span>
+        </div>
+
+        <label class="toggle-row" for="soundToggle">
+          <span>Sonidos</span>
+          <input type="checkbox" id="soundToggle">
+        </label>
+
+        <label class="toggle-row" for="animationsToggle">
+          <span>Animaciones</span>
+          <input type="checkbox" id="animationsToggle">
+        </label>
+
+        <button class="wide-button" type="button" id="saveSettingsButton">Guardar</button>
+        <button class="wide-button prestige-button" type="button" id="prestigeButton">Prestigio</button>
+        <button class="wide-button danger-button" type="button" id="resetButton">Reiniciar progreso</button>
+      </section>
+    </aside>
   </main>
+
+  <div class="toast-container" id="toastContainer" aria-live="polite" aria-atomic="true"></div>
+
+  <div class="modal-overlay" id="modalOverlay" hidden>
+    <section class="modal-card" role="dialog" aria-modal="true" aria-labelledby="modalTitle">
+      <h2 id="modalTitle">Pato Clicker</h2>
+      <p id="modalMessage"></p>
+      <div class="modal-actions" id="modalActions"></div>
+    </section>
+  </div>
+
   <script src="game.js"></script>
 </body>
 </html>
