@@ -38,6 +38,10 @@ Despues abrir `http://localhost:5173`.
 - `localStorage`
 - Web Audio API para el efecto de click
 
+## Hoja de ruta
+
+La lista priorizada de bugs, mejoras y pruebas manuales esta en [MEJORAS.md](MEJORAS.md).
+
 ## Ideas futuras
 
 - Ranking online.
