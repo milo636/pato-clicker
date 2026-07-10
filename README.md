@@ -24,11 +24,16 @@ Despues abrir `http://localhost:5173`.
 - Mejoras: pan, pato ayudante, estanque, guantes, patitos mini, corona y pato dorado.
 - Logros desbloqueables con recompensas de puntos o multiplicadores.
 - Skins desbloqueables: normal, lentes, chef, rey, dorado y espacial.
-- Guardado automatico con `localStorage` y boton de guardado manual.
+- Skins con descripcion y efectos cosmeticos propios.
+- Objetivos cortos, rachas de clicks y evento diario con bonus temporal.
+- Guardado automatico con migracion de partidas antiguas y boton de guardado manual.
+- Exportacion e importacion de partidas en formato JSON.
 - Progreso offline al volver a abrir la pagina.
-- Panel de ajustes con sonido, animaciones, reinicio y prestigio.
-- Estadisticas de clicks, puntos, mejoras, tiempo jugado, mejor produccion y skin actual.
+- Panel de ajustes con sonido, animaciones, reinicio y prestigio detallado.
+- Estadisticas separadas de la partida actual y del historial completo.
+- Logros, skins, estadisticas y multiplicadores permanentes conservados tras el prestigio.
 - Diseno responsive para PC y celular.
+- Navegacion por teclado y modales accesibles con cierre mediante `Escape`.
 
 ## Tecnologias usadas
 
@@ -45,7 +50,6 @@ La lista priorizada de bugs, mejoras y pruebas manuales esta en [MEJORAS.md](MEJ
 ## Ideas futuras
 
 - Ranking online.
-- Eventos diarios.
 - Mas skins.
 - Mas mapas.
 - Musica.

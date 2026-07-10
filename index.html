@@ -5,6 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <meta name="description" content="Pato Clicker, un juego web 2D clicker/idle hecho con HTML, CSS y JavaScript vanilla.">
   <title>Pato Clicker</title>
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 100 100%22><text y=%22.9em%22 font-size=%2290%22>P</text></svg>">
   <link rel="stylesheet" href="styles.css">
 </head>
 <body>
@@ -24,7 +25,7 @@
 
     <div class="top-actions">
       <button class="soft-button" type="button" id="manualSaveButton">Guardar</button>
-      <button class="icon-button" type="button" id="settingsButton" aria-label="Configuracion">⚙</button>
+      <button class="icon-button" type="button" id="settingsButton" aria-label="Configuracion" title="Configuracion">&#9881;</button>
     </div>
   </header>
 
@@ -62,8 +63,24 @@
         </div>
       </div>
 
+      <section class="session-strip" aria-label="Objetivos y evento de la sesion">
+        <div class="session-goal">
+          <span class="session-label">Siguiente objetivo</span>
+          <strong id="goalTitle">Primer punado de migas</strong>
+          <span id="goalProgressText">0 / 25 puntos</span>
+          <div class="mini-progress" aria-hidden="true"><span id="goalProgressBar"></span></div>
+        </div>
+        <div class="daily-event" id="dailyEventCard">
+          <span class="session-label">Evento diario</span>
+          <strong id="dailyEventTitle">Hora del pan</strong>
+          <span id="dailyEventText">Completa el objetivo para ganar un premio.</span>
+        </div>
+      </section>
+
       <div class="duck-stage">
+        <div class="duck-scale">
         <button class="duck-button skin-normal" type="button" id="duckButton" aria-label="Pato clickeable">
+          <span class="duck-motion" aria-hidden="true">
           <span class="duck-shadow" aria-hidden="true"></span>
           <span class="duck-body" aria-hidden="true">
             <span class="duck-wing"></span>
@@ -76,12 +93,15 @@
           </span>
           <span class="duck-foot foot-one" aria-hidden="true"></span>
           <span class="duck-foot foot-two" aria-hidden="true"></span>
+          </span>
         </button>
+        </div>
         <div class="floating-layer" id="floatingLayer" aria-hidden="true"></div>
       </div>
 
       <div class="status-row">
         <span id="skinBadge">Skin: Pato normal</span>
+        <span id="streakBadge">Racha: 0</span>
         <span id="saveStatus">Guardado local activo</span>
       </div>
     </section>
@@ -143,7 +163,18 @@
           <input type="checkbox" id="animationsToggle">
         </label>
 
+        <section class="prestige-summary" aria-label="Resumen de prestigio">
+          <div><span>Progreso</span><strong id="prestigeProgress">0%</strong></div>
+          <div><span>Bonus permanente</span><strong id="prestigeMultiplier">+0%</strong></div>
+          <p>El prestigio reinicia puntos y mejoras. Conserva logros, skins, estadisticas historicas y plumas.</p>
+        </section>
+
         <button class="wide-button" type="button" id="saveSettingsButton">Guardar</button>
+        <div class="data-actions">
+          <button class="wide-button secondary-button" type="button" id="exportButton">Exportar partida</button>
+          <button class="wide-button secondary-button" type="button" id="importButton">Importar partida</button>
+          <input type="file" id="importInput" accept="application/json,.json" hidden>
+        </div>
         <button class="wide-button prestige-button" type="button" id="prestigeButton">Prestigio</button>
         <button class="wide-button danger-button" type="button" id="resetButton">Reiniciar progreso</button>
       </section>
@@ -153,7 +184,7 @@
   <div class="toast-container" id="toastContainer" aria-live="polite" aria-atomic="true"></div>
 
   <div class="modal-overlay" id="modalOverlay" hidden>
-    <section class="modal-card" role="dialog" aria-modal="true" aria-labelledby="modalTitle">
+    <section class="modal-card" role="dialog" aria-modal="true" aria-labelledby="modalTitle" tabindex="-1">
       <h2 id="modalTitle">Pato Clicker</h2>
       <p id="modalMessage"></p>
       <div class="modal-actions" id="modalActions"></div>

@@ -1,10 +1,15 @@
 "use strict";
 
 const STORAGE_KEY = "pato-clicker-save-v1";
+const SAVE_VERSION = 2;
 const SAVE_INTERVAL_MS = 5000;
 const MAX_OFFLINE_SECONDS = 8 * 60 * 60;
 const PRESTIGE_REQUIREMENT = 250000;
 const MAX_VALUE = 1e30;
+const STREAK_WINDOW_MS = 1500;
+const DAILY_CLICK_TARGET = 50;
+const DAILY_REWARD = 500;
+const DAILY_BONUS_MS = 5 * 60 * 1000;
 
 const upgradeDefinitions = [
   {
@@ -85,6 +90,8 @@ const skinDefinitions = [
     name: "Pato normal",
     short: "N",
     className: "skin-normal",
+    description: "El clasico del estanque, simple y amarillo.",
+    cosmetic: "Plumas naturales",
     unlockText: "Disponible desde el inicio",
     condition: () => true
   },
@@ -93,6 +100,8 @@ const skinDefinitions = [
     name: "Pato con lentes",
     short: "L",
     className: "skin-glasses",
+    description: "Mira cada mejora con estilo impecable.",
+    cosmetic: "Brillo azul",
     unlockText: "Alcanza nivel 3",
     condition: () => calculateLevel() >= 3
   },
@@ -101,6 +110,8 @@ const skinDefinitions = [
     name: "Pato chef",
     short: "C",
     className: "skin-chef",
+    description: "Especialista en migas de primera calidad.",
+    cosmetic: "Gorro de chef",
     unlockText: "Compra 5 panes",
     condition: () => getUpgradeCount("bread") >= 5
   },
@@ -109,6 +120,8 @@ const skinDefinitions = [
     name: "Pato rey",
     short: "R",
     className: "skin-king",
+    description: "Gobierna el estanque desde la orilla.",
+    cosmetic: "Corona dorada",
     unlockText: "Alcanza nivel 20",
     condition: () => calculateLevel() >= 20
   },
@@ -117,6 +130,8 @@ const skinDefinitions = [
     name: "Pato dorado",
     short: "D",
     className: "skin-golden",
+    description: "Una leyenda brillante para partidas avanzadas.",
+    cosmetic: "Aura dorada",
     unlockText: "Alcanza nivel 50",
     condition: () => calculateLevel() >= 50 || getUpgradeCount("golden") > 0
   },
@@ -125,8 +140,10 @@ const skinDefinitions = [
     name: "Pato espacial",
     short: "E",
     className: "skin-space",
+    description: "Preparado para conquistar estanques lejanos.",
+    cosmetic: "Casco espacial",
     unlockText: "Haz prestigio una vez",
-    condition: () => gameState.prestigeCount > 0 || gameState.totalPoints >= 500000
+    condition: () => gameState.prestigeCount > 0 || gameState.lifetimePoints >= 500000
   }
 ];
 
@@ -145,7 +162,7 @@ const achievementDefinitions = [
     description: "Genera 100 puntos totales.",
     rewardText: "+2% general",
     reward: { type: "multiplier", amount: 0.02 },
-    condition: () => gameState.totalPoints >= 100
+    condition: () => gameState.lifetimePoints >= 100
   },
   {
     id: "thousand-points",
@@ -153,7 +170,7 @@ const achievementDefinitions = [
     description: "Genera 1.000 puntos totales.",
     rewardText: "+250 puntos",
     reward: { type: "points", amount: 250 },
-    condition: () => gameState.totalPoints >= 1000
+    condition: () => gameState.lifetimePoints >= 1000
   },
   {
     id: "first-upgrade",
@@ -208,15 +225,18 @@ const achievementDefinitions = [
 let gameState = createDefaultState();
 let lastTick = Date.now();
 let audioContext = null;
+let modalReturnFocus = null;
+const renderSignatures = {};
 const elements = {};
 
 document.addEventListener("DOMContentLoaded", initGame);
 
 function createDefaultState() {
   return {
-    version: 1,
+    version: SAVE_VERSION,
     points: 0,
-    totalPoints: 0,
+    runPoints: 0,
+    lifetimePoints: 0,
     upgrades: Object.fromEntries(upgradeDefinitions.map((upgrade) => [upgrade.id, 0])),
     achievements: {},
     unlockedSkins: ["normal"],
@@ -233,6 +253,23 @@ function createDefaultState() {
       totalOfflinePoints: 0,
       playedSeconds: 0,
       bestPps: 0
+    },
+    runStats: {
+      clicks: 0,
+      upgrades: 0,
+      manualPoints: 0,
+      autoPoints: 0,
+      startedAt: Date.now()
+    },
+    daily: {
+      date: getLocalDateKey(),
+      clicks: 0,
+      completed: false,
+      bonusUntil: 0
+    },
+    streak: {
+      count: 0,
+      lastClickAt: 0
     },
     goldenFeathers: 0,
     prestigeCount: 0,
@@ -252,6 +289,7 @@ function initGame() {
   setInterval(gameLoop, 1000);
   setInterval(saveGame, SAVE_INTERVAL_MS);
   window.addEventListener("beforeunload", saveGame);
+  document.addEventListener("visibilitychange", handleVisibilityChange);
 }
 
 function cacheElements() {
@@ -266,7 +304,14 @@ function cacheElements() {
   elements.duckButton = document.querySelector("#duckButton");
   elements.floatingLayer = document.querySelector("#floatingLayer");
   elements.skinBadge = document.querySelector("#skinBadge");
+  elements.streakBadge = document.querySelector("#streakBadge");
   elements.saveStatus = document.querySelector("#saveStatus");
+  elements.goalTitle = document.querySelector("#goalTitle");
+  elements.goalProgressText = document.querySelector("#goalProgressText");
+  elements.goalProgressBar = document.querySelector("#goalProgressBar");
+  elements.dailyEventCard = document.querySelector("#dailyEventCard");
+  elements.dailyEventTitle = document.querySelector("#dailyEventTitle");
+  elements.dailyEventText = document.querySelector("#dailyEventText");
   elements.shopList = document.querySelector("#shopList");
   elements.shopHint = document.querySelector("#shopHint");
   elements.achievementsList = document.querySelector("#achievementsList");
@@ -281,10 +326,16 @@ function cacheElements() {
   elements.settingsButton = document.querySelector("#settingsButton");
   elements.resetButton = document.querySelector("#resetButton");
   elements.prestigeButton = document.querySelector("#prestigeButton");
+  elements.prestigeProgress = document.querySelector("#prestigeProgress");
+  elements.prestigeMultiplier = document.querySelector("#prestigeMultiplier");
+  elements.exportButton = document.querySelector("#exportButton");
+  elements.importButton = document.querySelector("#importButton");
+  elements.importInput = document.querySelector("#importInput");
   elements.modalOverlay = document.querySelector("#modalOverlay");
   elements.modalTitle = document.querySelector("#modalTitle");
   elements.modalMessage = document.querySelector("#modalMessage");
   elements.modalActions = document.querySelector("#modalActions");
+  elements.modalCard = document.querySelector(".modal-card");
   elements.toastContainer = document.querySelector("#toastContainer");
   elements.tabButtons = document.querySelectorAll("[data-tab]");
   elements.tabPanels = document.querySelectorAll("[data-panel]");
@@ -328,11 +379,17 @@ function bindEvents() {
   });
   elements.resetButton.addEventListener("click", requestReset);
   elements.prestigeButton.addEventListener("click", requestPrestige);
+  elements.exportButton.addEventListener("click", exportGame);
+  elements.importButton.addEventListener("click", () => elements.importInput.click());
+  elements.importInput.addEventListener("change", importGame);
   elements.modalOverlay.addEventListener("click", (event) => {
     if (event.target === elements.modalOverlay) {
       closeModal();
     }
   });
+  document.addEventListener("keydown", handleGlobalKeydown);
+  document.addEventListener("pointerdown", resumeAudio, { once: true });
+  document.addEventListener("keydown", resumeAudio, { once: true });
 }
 
 function loadGame() {
@@ -343,11 +400,37 @@ function loadGame() {
       return;
     }
     const parsedSave = JSON.parse(rawSave);
-    gameState = normalizeState(parsedSave);
+    gameState = normalizeState(migrateState(parsedSave));
   } catch (error) {
     console.warn("No se pudo cargar el guardado. Se inicia una partida nueva.", error);
     gameState = createDefaultState();
   }
+}
+
+function migrateState(savedState) {
+  if (!savedState || typeof savedState !== "object") {
+    return createDefaultState();
+  }
+
+  const migrated = { ...savedState };
+  const version = Number(migrated.version) || 1;
+
+  if (version < 2) {
+    const oldTotal = sanitizeNumber(migrated.totalPoints);
+    migrated.runPoints = oldTotal;
+    migrated.lifetimePoints = oldTotal;
+    migrated.runStats = {
+      clicks: Number(migrated.stats?.totalClicks) || 0,
+      upgrades: Number(migrated.stats?.totalUpgrades) || 0,
+      manualPoints: sanitizeNumber(migrated.stats?.totalManualPoints),
+      autoPoints: sanitizeNumber(migrated.stats?.totalAutoPoints),
+      startedAt: Date.now()
+    };
+  }
+
+  migrated.version = SAVE_VERSION;
+  delete migrated.totalPoints;
+  return migrated;
 }
 
 function normalizeState(savedState) {
@@ -357,16 +440,32 @@ function normalizeState(savedState) {
     ...savedState,
     settings: { ...defaultState.settings, ...(savedState.settings || {}) },
     stats: { ...defaultState.stats, ...(savedState.stats || {}) },
+    runStats: { ...defaultState.runStats, ...(savedState.runStats || {}) },
+    daily: { ...defaultState.daily, ...(savedState.daily || {}) },
+    streak: { ...defaultState.streak, ...(savedState.streak || {}) },
     upgrades: { ...defaultState.upgrades, ...(savedState.upgrades || {}) },
     achievements: { ...defaultState.achievements, ...(savedState.achievements || {}) }
   };
 
   merged.points = sanitizeNumber(merged.points);
-  merged.totalPoints = sanitizeNumber(merged.totalPoints);
+  merged.runPoints = sanitizeNumber(merged.runPoints);
+  merged.lifetimePoints = Math.max(merged.runPoints, sanitizeNumber(merged.lifetimePoints));
   merged.goldenFeathers = Math.max(0, Number(merged.goldenFeathers) || 0);
   merged.prestigeCount = Math.max(0, Number(merged.prestigeCount) || 0);
   merged.unlockedSkins = Array.isArray(merged.unlockedSkins) ? [...new Set(["normal", ...merged.unlockedSkins])] : ["normal"];
   merged.selectedSkin = merged.unlockedSkins.includes(merged.selectedSkin) ? merged.selectedSkin : "normal";
+  merged.stats.totalClicks = Math.max(0, Number(merged.stats.totalClicks) || 0);
+  merged.stats.totalUpgrades = Math.max(0, Number(merged.stats.totalUpgrades) || 0);
+  merged.runStats.clicks = Math.max(0, Number(merged.runStats.clicks) || 0);
+  merged.runStats.upgrades = Math.max(0, Number(merged.runStats.upgrades) || 0);
+  merged.daily.clicks = Math.max(0, Number(merged.daily.clicks) || 0);
+  merged.daily.bonusUntil = Math.max(0, Number(merged.daily.bonusUntil) || 0);
+  merged.streak.count = Math.max(0, Number(merged.streak.count) || 0);
+  merged.streak.lastClickAt = Math.max(0, Number(merged.streak.lastClickAt) || 0);
+
+  if (merged.daily.date !== getLocalDateKey()) {
+    merged.daily = { ...defaultState.daily };
+  }
 
   upgradeDefinitions.forEach((upgrade) => {
     merged.upgrades[upgrade.id] = Math.max(0, Math.floor(Number(merged.upgrades[upgrade.id]) || 0));
@@ -398,9 +497,15 @@ function resetGame() {
 }
 
 function clickDuck(event) {
-  const pointsGained = calculatePointsPerClick();
+  checkDailyRollover();
+  updateClickStreak();
+  const streakMultiplier = 1 + Math.min(gameState.streak.count, 20) * 0.01;
+  const pointsGained = sanitizeNumber(calculatePointsPerClick() * streakMultiplier);
   addPoints(pointsGained, "click");
   gameState.stats.totalClicks += 1;
+  gameState.runStats.clicks += 1;
+  gameState.daily.clicks += 1;
+  checkDailyEvent();
   animateDuck();
   createFloatingText(pointsGained, event);
   playQuack();
@@ -428,6 +533,7 @@ function buyUpgrade(id) {
   gameState.points = sanitizeNumber(gameState.points - cost);
   gameState.upgrades[id] += 1;
   gameState.stats.totalUpgrades += 1;
+  gameState.runStats.upgrades += 1;
   gameState.stats.bestPps = Math.max(gameState.stats.bestPps, calculatePointsPerSecond());
   showToast(`${upgrade.name} comprado.`);
   updateUnlocks();
@@ -461,12 +567,13 @@ function calculateGeneralMultiplier() {
     }
     return total;
   }, 0);
-  return sanitizeNumber(1 + crownBonus + goldenBonus + featherBonus + achievementBonus);
+  const dailyBonus = gameState.daily.bonusUntil > Date.now() ? 0.5 : 0;
+  return sanitizeNumber(1 + crownBonus + goldenBonus + featherBonus + achievementBonus + dailyBonus);
 }
 
 function gameLoop() {
   const now = Date.now();
-  const deltaSeconds = Math.min((now - lastTick) / 1000, 10);
+  const deltaSeconds = Math.min(Math.max(0, (now - lastTick) / 1000), MAX_OFFLINE_SECONDS);
   lastTick = now;
 
   if (deltaSeconds <= 0) {
@@ -491,14 +598,17 @@ function addPoints(amount, source) {
   }
 
   gameState.points = sanitizeNumber(gameState.points + safeAmount);
-  gameState.totalPoints = sanitizeNumber(gameState.totalPoints + safeAmount);
+  gameState.runPoints = sanitizeNumber(gameState.runPoints + safeAmount);
+  gameState.lifetimePoints = sanitizeNumber(gameState.lifetimePoints + safeAmount);
 
   if (source === "click") {
     gameState.stats.totalManualPoints = sanitizeNumber(gameState.stats.totalManualPoints + safeAmount);
+    gameState.runStats.manualPoints = sanitizeNumber(gameState.runStats.manualPoints + safeAmount);
   }
 
   if (source === "auto") {
     gameState.stats.totalAutoPoints = sanitizeNumber(gameState.stats.totalAutoPoints + safeAmount);
+    gameState.runStats.autoPoints = sanitizeNumber(gameState.runStats.autoPoints + safeAmount);
   }
 
   if (source === "offline") {
@@ -584,10 +694,64 @@ function handleOfflineProgress() {
     showModal(
       "Progreso offline",
       `Estuviste fuera ${timeAway} y ganaste ${formatNumber(offlinePoints)} puntos.`,
-      [{ label: "Cobrar", variant: "primary", action: closeModal }]
+      [{ label: "Recibido", variant: "primary", action: closeModal }]
     );
     saveGame();
   }
+}
+
+function handleVisibilityChange() {
+  if (document.hidden) {
+    saveGame();
+    return;
+  }
+
+  gameLoop();
+  checkDailyRollover();
+}
+
+function updateClickStreak() {
+  const now = Date.now();
+  gameState.streak.count = now - gameState.streak.lastClickAt <= STREAK_WINDOW_MS
+    ? Math.min(999, gameState.streak.count + 1)
+    : 1;
+  gameState.streak.lastClickAt = now;
+}
+
+function checkDailyRollover() {
+  if (gameState.daily.date === getLocalDateKey()) {
+    return;
+  }
+
+  gameState.daily = {
+    date: getLocalDateKey(),
+    clicks: 0,
+    completed: false,
+    bonusUntil: 0
+  };
+  showToast("Nuevo evento diario disponible.");
+  saveGame();
+}
+
+function checkDailyEvent() {
+  checkDailyRollover();
+  if (gameState.daily.completed || gameState.daily.clicks < DAILY_CLICK_TARGET) {
+    return;
+  }
+
+  gameState.daily.completed = true;
+  gameState.daily.bonusUntil = Date.now() + DAILY_BONUS_MS;
+  addPoints(DAILY_REWARD, "reward");
+  showToast(`Evento completado: +${DAILY_REWARD} puntos y +50% durante 5 minutos.`);
+  saveGame();
+}
+
+function getLocalDateKey() {
+  const now = new Date();
+  const year = now.getFullYear();
+  const month = String(now.getMonth() + 1).padStart(2, "0");
+  const day = String(now.getDate()).padStart(2, "0");
+  return `${year}-${month}-${day}`;
 }
 
 function updateUI() {
@@ -606,20 +770,71 @@ function updateUI() {
   elements.levelProgressBar.style.width = `${progress.percent}%`;
   elements.nextUnlockText.textContent = getNextUnlockText(level);
   elements.skinBadge.textContent = `Skin: ${currentSkin.name}`;
+  const activeStreak = Date.now() - gameState.streak.lastClickAt <= STREAK_WINDOW_MS ? gameState.streak.count : 0;
+  elements.streakBadge.textContent = `Racha: ${activeStreak}${activeStreak ? ` (+${Math.min(activeStreak, 20)}%)` : ""}`;
   elements.soundToggle.checked = gameState.settings.sound;
   elements.animationsToggle.checked = gameState.settings.animations;
   elements.prestigeButton.disabled = !canPrestige();
   elements.prestigeButton.textContent = canPrestige() ? `Prestigio (+${calculatePrestigeGain()} plumas)` : `Prestigio en ${formatNumber(PRESTIGE_REQUIREMENT)}`;
+  elements.prestigeProgress.textContent = `${Math.min(100, Math.floor((gameState.runPoints / PRESTIGE_REQUIREMENT) * 100))}%`;
+  elements.prestigeMultiplier.textContent = `+${Math.round(gameState.goldenFeathers * 5)}%`;
   document.body.classList.toggle("animations-off", !gameState.settings.animations);
   updateDuckSkin();
+  renderSessionGoal();
+  renderDailyEvent();
   renderShop();
   renderAchievements();
   renderSkins();
   renderStats();
 }
 
+function getSessionGoal() {
+  const level = calculateLevel();
+  const goals = [
+    { title: "Primer punado de migas", current: gameState.runPoints, target: 25, unit: "puntos" },
+    { title: "Compra Pan para pato", current: getUpgradeCount("bread"), target: 1, unit: "pan" },
+    { title: "Contrata un Pato ayudante", current: getUpgradeCount("helper"), target: 1, unit: "ayudante" },
+    { title: "Alcanza el nivel 5", current: level, target: 5, unit: "nivel" },
+    { title: "Reune 10 mejoras", current: gameState.runStats.upgrades, target: 10, unit: "mejoras" },
+    { title: "Preparate para el prestigio", current: gameState.runPoints, target: PRESTIGE_REQUIREMENT, unit: "puntos" }
+  ];
+
+  return goals.find((goal) => goal.current < goal.target) || {
+    title: "Prestigio listo",
+    current: 1,
+    target: 1,
+    unit: "completado"
+  };
+}
+
+function renderSessionGoal() {
+  const goal = getSessionGoal();
+  const current = Math.min(goal.current, goal.target);
+  elements.goalTitle.textContent = goal.title;
+  elements.goalProgressText.textContent = `${formatNumber(current)} / ${formatNumber(goal.target)} ${goal.unit}`;
+  elements.goalProgressBar.style.width = `${Math.min(100, (current / Math.max(1, goal.target)) * 100)}%`;
+}
+
+function renderDailyEvent() {
+  const remaining = Math.max(0, gameState.daily.bonusUntil - Date.now());
+  elements.dailyEventCard.classList.toggle("complete", gameState.daily.completed);
+  elements.dailyEventTitle.textContent = gameState.daily.completed ? "Bonus del estanque activo" : "Hora del pan";
+  elements.dailyEventText.textContent = gameState.daily.completed
+    ? (remaining > 0 ? `+50% general por ${formatDuration(Math.ceil(remaining / 1000))}.` : "Premio diario recibido. Vuelve manana.")
+    : `${Math.min(gameState.daily.clicks, DAILY_CLICK_TARGET)} / ${DAILY_CLICK_TARGET} clicks. Premio: ${DAILY_REWARD} puntos y bonus temporal.`;
+}
+
 function renderShop() {
   const level = calculateLevel();
+  const signature = upgradeDefinitions.map((upgrade) => {
+    const cost = getUpgradeCost(upgrade);
+    return `${getUpgradeCount(upgrade.id)}:${level >= upgrade.unlockLevel}:${gameState.points >= cost}`;
+  }).join("|");
+  if (renderSignatures.shop === signature) {
+    return;
+  }
+  renderSignatures.shop = signature;
+  const focusedBuyId = document.activeElement?.dataset?.buy || null;
   const availableCount = upgradeDefinitions.filter((upgrade) => level >= upgrade.unlockLevel).length;
   elements.shopHint.textContent = `${availableCount} / ${upgradeDefinitions.length} disponibles`;
   elements.shopList.innerHTML = upgradeDefinitions.map((upgrade) => {
@@ -642,10 +857,18 @@ function renderShop() {
       </article>
     `;
   }).join("");
+  if (focusedBuyId) {
+    elements.shopList.querySelector(`[data-buy="${focusedBuyId}"]`)?.focus();
+  }
 }
 
 function renderAchievements() {
   const unlockedCount = achievementDefinitions.filter((achievement) => gameState.achievements[achievement.id]).length;
+  const signature = achievementDefinitions.map((achievement) => Boolean(gameState.achievements[achievement.id])).join("");
+  if (renderSignatures.achievements === signature) {
+    return;
+  }
+  renderSignatures.achievements = signature;
   elements.achievementCount.textContent = `${unlockedCount} / ${achievementDefinitions.length}`;
   elements.achievementsList.innerHTML = achievementDefinitions.map((achievement) => {
     const unlocked = Boolean(gameState.achievements[achievement.id]);
@@ -666,6 +889,12 @@ function renderAchievements() {
 
 function renderSkins() {
   const unlockedCount = skinDefinitions.filter((skin) => gameState.unlockedSkins.includes(skin.id)).length;
+  const signature = `${gameState.selectedSkin}|${gameState.unlockedSkins.slice().sort().join(",")}`;
+  if (renderSignatures.skins === signature) {
+    return;
+  }
+  renderSignatures.skins = signature;
+  const focusedSkinId = document.activeElement?.dataset?.skin || null;
   elements.skinCount.textContent = `${unlockedCount} / ${skinDefinitions.length}`;
   elements.skinsList.innerHTML = skinDefinitions.map((skin) => {
     const unlocked = gameState.unlockedSkins.includes(skin.id);
@@ -674,17 +903,24 @@ function renderSkins() {
       <article class="skin-card ${selected ? "selected" : ""}">
         <span class="skin-preview">${skin.short}</span>
         <strong>${skin.name}</strong>
+        <small>${skin.description}</small>
         <small>${unlocked ? "Desbloqueada" : skin.unlockText}</small>
+        <span class="chip">${skin.cosmetic}</span>
         <button type="button" data-skin="${skin.id}" ${!unlocked || selected ? "disabled" : ""}>${selected ? "Activa" : "Seleccionar"}</button>
       </article>
     `;
   }).join("");
+  if (focusedSkinId) {
+    elements.skinsList.querySelector(`[data-skin="${focusedSkinId}"]`)?.focus();
+  }
 }
 
 function renderStats() {
   const stats = [
     ["Clicks totales", formatNumber(gameState.stats.totalClicks)],
-    ["Puntos totales", formatNumber(gameState.totalPoints)],
+    ["Puntos de esta partida", formatNumber(gameState.runPoints)],
+    ["Puntos historicos", formatNumber(gameState.lifetimePoints)],
+    ["Clicks de esta partida", formatNumber(gameState.runStats.clicks)],
     ["Mejoras compradas", formatNumber(gameState.stats.totalUpgrades)],
     ["Tiempo jugado", formatDuration(gameState.stats.playedSeconds)],
     ["Mejor produccion/s", `${formatNumber(gameState.stats.bestPps)}/s`],
@@ -737,7 +973,7 @@ function requestPrestige() {
   const featherGain = calculatePrestigeGain();
   showModal(
     "Prestigio",
-    `Vas a reiniciar puntos, mejoras y logros de esta partida a cambio de ${featherGain} plumas doradas permanentes. Cada pluma suma +5% general.`,
+    `Vas a reiniciar los puntos y las mejoras de esta partida a cambio de ${featherGain} plumas doradas permanentes. Los logros, skins y estadisticas historicas se conservan. Cada pluma suma +5% general.`,
     [
       { label: "Cancelar", variant: "secondary", action: closeModal },
       { label: "Hacer prestigio", variant: "primary", action: () => doPrestige(featherGain) }
@@ -748,15 +984,23 @@ function requestPrestige() {
 function doPrestige(featherGain) {
   const settings = { ...gameState.settings };
   const stats = { ...gameState.stats };
+  const achievements = { ...gameState.achievements };
+  const unlockedSkins = [...gameState.unlockedSkins];
+  const lifetimePoints = gameState.lifetimePoints;
+  const daily = { ...gameState.daily };
   const goldenFeathers = gameState.goldenFeathers + featherGain;
   const prestigeCount = gameState.prestigeCount + 1;
   gameState = createDefaultState();
   gameState.settings = settings;
   gameState.stats = stats;
+  gameState.achievements = achievements;
+  gameState.unlockedSkins = [...new Set(["normal", "space", ...unlockedSkins])];
+  gameState.lifetimePoints = lifetimePoints;
+  gameState.daily = daily;
   gameState.goldenFeathers = goldenFeathers;
   gameState.prestigeCount = prestigeCount;
-  gameState.unlockedSkins = ["normal", "space"];
   gameState.selectedSkin = "space";
+  Object.keys(renderSignatures).forEach((key) => delete renderSignatures[key]);
   lastTick = Date.now();
   saveGame();
   closeModal();
@@ -765,25 +1009,25 @@ function doPrestige(featherGain) {
 }
 
 function canPrestige() {
-  return gameState.totalPoints >= PRESTIGE_REQUIREMENT;
+  return gameState.runPoints >= PRESTIGE_REQUIREMENT;
 }
 
 function calculatePrestigeGain() {
   if (!canPrestige()) {
     return 0;
   }
-  return Math.max(1, Math.floor(Math.sqrt(gameState.totalPoints / PRESTIGE_REQUIREMENT)));
+  return Math.max(1, Math.floor(Math.sqrt(gameState.runPoints / PRESTIGE_REQUIREMENT)));
 }
 
 function calculateLevel() {
-  return Math.max(1, Math.floor(Math.sqrt(gameState.totalPoints / 75)) + 1);
+  return Math.max(1, Math.floor(Math.sqrt(gameState.runPoints / 75)) + 1);
 }
 
 function getLevelProgress() {
   const level = calculateLevel();
   const currentLevelStart = Math.pow(level - 1, 2) * 75;
   const nextLevelStart = Math.pow(level, 2) * 75;
-  const current = Math.max(0, gameState.totalPoints - currentLevelStart);
+  const current = Math.max(0, gameState.runPoints - currentLevelStart);
   const required = Math.max(1, nextLevelStart - currentLevelStart);
   return {
     current,
@@ -825,7 +1069,8 @@ function sanitizeNumber(value) {
   if (!Number.isFinite(number) || number < 0) {
     return 0;
   }
-  return Math.min(number, MAX_VALUE);
+  const limited = Math.min(number, MAX_VALUE);
+  return limited < 1e15 ? Math.round(limited * 1e6) / 1e6 : limited;
 }
 
 function formatNumber(value) {
@@ -834,7 +1079,11 @@ function formatNumber(value) {
     return number % 1 === 0 ? String(Math.floor(number)) : number.toFixed(1);
   }
 
-  const units = ["K", "M", "B", "T", "Qa", "Qi", "Sx", "Sp", "Oc"];
+  if (number >= 1e27) {
+    return number.toExponential(2).replace("+", "");
+  }
+
+  const units = ["K", "M", "B", "T", "Qa", "Qi", "Sx", "Sp"];
   let scaled = number;
   let unitIndex = -1;
 
@@ -898,6 +1147,9 @@ function playQuack() {
 
   try {
     audioContext = audioContext || new (window.AudioContext || window.webkitAudioContext)();
+    if (audioContext.state === "suspended") {
+      audioContext.resume();
+    }
     const oscillator = audioContext.createOscillator();
     const gain = audioContext.createGain();
     oscillator.type = "square";
@@ -911,6 +1163,23 @@ function playQuack() {
     oscillator.stop(audioContext.currentTime + 0.1);
   } catch (error) {
     gameState.settings.sound = false;
+    elements.soundToggle.checked = false;
+    showToast("El navegador bloqueo el sonido. Puedes reactivarlo en Ajustes.");
+  }
+}
+
+function resumeAudio() {
+  if (!gameState.settings.sound) {
+    return;
+  }
+
+  try {
+    audioContext = audioContext || new (window.AudioContext || window.webkitAudioContext)();
+    if (audioContext.state === "suspended") {
+      audioContext.resume();
+    }
+  } catch (error) {
+    console.warn("El audio no esta disponible en este navegador.", error);
   }
 }
 
@@ -924,7 +1193,94 @@ function showToast(message) {
   }, 3200);
 }
 
+function exportGame() {
+  saveGame();
+  const blob = new Blob([JSON.stringify(gameState, null, 2)], { type: "application/json" });
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement("a");
+  link.href = url;
+  link.download = `pato-clicker-${getLocalDateKey()}.json`;
+  document.body.appendChild(link);
+  link.click();
+  link.remove();
+  URL.revokeObjectURL(url);
+  showToast("Partida exportada.");
+}
+
+function importGame(event) {
+  const file = event.target.files?.[0];
+  event.target.value = "";
+  if (!file) {
+    return;
+  }
+
+  const reader = new FileReader();
+  reader.addEventListener("load", () => {
+    try {
+      const importedState = normalizeState(migrateState(JSON.parse(String(reader.result))));
+      showModal(
+        "Importar partida",
+        "La partida importada reemplazara el progreso guardado en este navegador.",
+        [
+          { label: "Cancelar", variant: "secondary", action: closeModal },
+          {
+            label: "Importar",
+            variant: "primary",
+            action: () => {
+              gameState = importedState;
+              lastTick = Date.now();
+              Object.keys(renderSignatures).forEach((key) => delete renderSignatures[key]);
+              saveGame();
+              closeModal();
+              updateUI();
+              showToast("Partida importada correctamente.");
+            }
+          }
+        ]
+      );
+    } catch (error) {
+      showToast("El archivo no contiene una partida valida.");
+      console.warn("No se pudo importar la partida.", error);
+    }
+  });
+  reader.readAsText(file);
+}
+
+function handleGlobalKeydown(event) {
+  if (elements.modalOverlay.hidden) {
+    return;
+  }
+
+  if (event.key === "Escape") {
+    event.preventDefault();
+    closeModal();
+    return;
+  }
+
+  if (event.key !== "Tab") {
+    return;
+  }
+
+  const focusable = [...elements.modalCard.querySelectorAll("button:not(:disabled)")];
+  if (!focusable.length) {
+    event.preventDefault();
+    elements.modalCard.focus();
+    return;
+  }
+
+  const first = focusable[0];
+  const last = focusable[focusable.length - 1];
+  if (event.shiftKey && document.activeElement === first) {
+    event.preventDefault();
+    last.focus();
+  } else if (!event.shiftKey && document.activeElement === last) {
+    event.preventDefault();
+    first.focus();
+  }
+}
+
 function showModal(title, message, actions) {
+  modalReturnFocus = document.activeElement instanceof HTMLElement ? document.activeElement : null;
   elements.modalTitle.textContent = title;
   elements.modalMessage.textContent = message;
   elements.modalActions.innerHTML = "";
@@ -942,8 +1298,20 @@ function showModal(title, message, actions) {
     elements.modalActions.appendChild(button);
   });
   elements.modalOverlay.hidden = false;
+  requestAnimationFrame(() => {
+    const firstAction = elements.modalActions.querySelector("button");
+    if (firstAction) {
+      firstAction.focus();
+    } else {
+      elements.modalCard.focus();
+    }
+  });
 }
 
 function closeModal() {
   elements.modalOverlay.hidden = true;
+  if (modalReturnFocus?.isConnected) {
+    modalReturnFocus.focus();
+  }
+  modalReturnFocus = null;
 }
